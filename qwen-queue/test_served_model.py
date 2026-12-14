@@ -39,8 +39,10 @@ class ServedModelHttpTests(unittest.IsolatedAsyncioTestCase):
                 "GUARDIAN_QUEUE_DB",
                 "GUARDIAN_MODEL_SLOTS",
                 "GUARDIAN_QWEN_APPROVAL",
+                "GUARDIAN_ENV_FILE",
             )
         }
+        os.environ["GUARDIAN_ENV_FILE"] = str(Path(self.temp_dir.name) / "nonexistent.env")
         os.environ["GUARDIAN_MODEL_SLOTS"] = self.MODEL_SLOTS
         os.environ["GUARDIAN_QWEN_APPROVAL"] = "false"
         model_slots.reset_slots()

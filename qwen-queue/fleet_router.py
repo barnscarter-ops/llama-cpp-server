@@ -53,8 +53,8 @@ HOP_BY_HOP = frozenset(
     )
 )
 
-# OpenAI/metadata paths that stay GLM-only when the fleet router is on.
-GLM_METADATA_GET_PATHS = frozenset({"/v1/models", "/metrics", "/slots", "/health"})
+# Llama-server metadata paths that stay GLM-only when the fleet router is on.
+GLM_METADATA_GET_PATHS = frozenset({"/metrics", "/slots", "/health"})
 
 
 def fleet_router_enabled() -> bool:
@@ -255,6 +255,52 @@ def is_glm_metadata_get(request: web.Request) -> bool:
     return request.method == "GET" and request.path in GLM_METADATA_GET_PATHS
 
 
+def is_v1_models_get(request: web.Request) -> bool:
+    return request.method == "GET" and request.path == "/v1/models"
+
+
+def v1_models_payload(
+    *,
+    aiwa_model_id: str | None = None,
+    aiwa_reachable: bool = False,
+    llama_up: bool = False,
+) -> dict[str, Any]:
+    """Build an OpenAI-compatible GET /v1/models list without waking :8081."""
+    ids: list[str] = ["clerk", "consult", SERVING_IDS["glm"]]
+    if aiwa_reachable and aiwa_model_id and aiwa_model_id.strip():
+        active_aiwa = aiwa_model_id.strip()
+        if active_aiwa not in ids:
+            ids.append(active_aiwa)
+    _ = llama_up
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": model_id,
+                "object": "model",
+                "created": 0,
+                "owned_by": "llama-guardian",
+            }
+            for model_id in ids
+        ],
+    }
+
+
+async def synthetic_v1_models_response(client, *, llama_up: bool = False) -> web.Response:
+    """Serve synthetic OpenAI /v1/models from Guardian without touching :8081."""
+    aiwa_model_id: str | None = None
+    aiwa_reachable = False
+    if client is not None:
+        _occupant, aiwa_model_id, aiwa_reachable = await occupant_cache.get(client)
+    return web.json_response(
+        v1_models_payload(
+            aiwa_model_id=aiwa_model_id,
+            aiwa_reachable=aiwa_reachable,
+            llama_up=llama_up,
+        )
+    )
+
+
 def prepare_forward(request: web.Request, body: bytes, seat: str, *, interactive_caller: bool = False) -> tuple[bytes, dict]:
     """Body rewritten to the seat's serving id, plus the headers safe to pass upstream.
 
@@ -444,13 +490,13 @@ async def handle_aiwa_completion(
     guardian,
 ) -> web.StreamResponse:
     """Occupant check + optional rewrite + forward_aiwa for clerk/consult."""
-    seat_hdrs, request_id = served_headers(seat, None)
-    # The interactive bearer token is the only way past the loopback guard, and it is clerk-only.
+    # Interactive bearer token unlocks remote access; consult remains clerk-only unless opted in.
     interactive_caller = interactive.is_interactive(request)
     priority = interactive.PRIORITY_INTERACTIVE if interactive_caller else interactive.PRIORITY_DEFAULT
-    if interactive_caller and seat == "consult":
+    if interactive_caller and seat == "consult" and not interactive.allow_consult():
         log.info("interactive caller asked for consult; served as clerk")
         seat = "clerk"
+    seat_hdrs, request_id = served_headers(seat, None)
     if aiwa_proxy_loopback_only() and not is_loopback_remote(request.remote) and not interactive_caller:
         resp = guardian_error(
             "AIWA reverse-proxy is loopback-only until Phase 3.",
@@ -509,14 +555,9 @@ async def handle_aiwa_completion(
             resp.headers.update(seat_hdrs)
             return resp
 
-    serving_id = SERVING_IDS[effective_seat]
-    body = rewrite_model_in_body(body, serving_id)
-    fwd_headers = {
-        k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP
-    }
-    fwd_headers = {k: v for k, v in fwd_headers.items() if k.lower() != "content-length"}
-    if interactive_caller:
-        fwd_headers = {k: v for k, v in fwd_headers.items() if k.lower() != "authorization"}
+    body, fwd_headers = prepare_forward(
+        request, body, effective_seat, interactive_caller=interactive_caller
+    )
     holder = (
         model_slots.Holder("request", request_id, effective_seat, preemptible=effective_seat != "consult")
         if model_slots.slots_active()

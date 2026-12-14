@@ -130,8 +130,10 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
                 "AIWA_BASE",
                 "AIWA_PROXY_LOOPBACK_ONLY",
                 "GUARDIAN_QUEUE_DB",
+                "GUARDIAN_ENV_FILE",
             )
         }
+        os.environ["GUARDIAN_ENV_FILE"] = str(Path(self.temp_dir.name) / "nonexistent.env")
         os.environ["GUARDIAN_QUEUE_DB"] = str(Path(self.temp_dir.name) / "guardian.sqlite3")
         os.environ["FLEET_ROUTER"] = "true"
         os.environ["AIWA_PROXY_LOOPBACK_ONLY"] = "true"
@@ -520,23 +522,32 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(h[1] == "/metrics" for h in self.aiwa_hits))
         self.assertTrue(any(p == "/metrics" for _, p in self.llama_hits))
 
-    async def test_v1_models_glm_down_uses_cache_not_live_8081(self) -> None:
+    async def test_v1_models_returns_synthetic_list_without_waking_8081(self) -> None:
         self.module.guardian._llama_up = False
+        fleet_router.occupant_cache.invalidate()
         self.recording.calls.clear()
         self.llama_hits.clear()
         self.aiwa_hits.clear()
 
         resp = await self.client.get("/v1/models")
-        self.assertEqual(503, resp.status)
+        self.assertEqual(200, resp.status, await resp.text())
         body = await resp.json()
-        self.assertEqual("llama_offline", body["error"]["code"])
-        self.assertNotIn("data", body)
-        text = json.dumps(body)
-        self.assertNotIn("nemotron", text)
-        self.assertNotIn("qwen3.8", text)
+        self.assertEqual("list", body["object"])
+        ids = [item["id"] for item in body["data"]]
+        self.assertEqual(["clerk", "consult", "local-llm", "ornith-1.5-35b-a3b"], ids)
         self.assertEqual([], self._llama_target_calls())
         self.assertEqual([], self.llama_hits)
-        self.assertEqual([], self.aiwa_hits)
+
+        # Still 200 without hitting :8081 when _llama_up is True or AIWA is unreachable.
+        self.module.guardian._llama_up = True
+        self.aiwa_models_fail = True
+        fleet_router.occupant_cache.invalidate()
+        resp = await self.client.get("/v1/models")
+        self.assertEqual(200, resp.status, await resp.text())
+        ids = [item["id"] for item in (await resp.json())["data"]]
+        self.assertEqual(["clerk", "consult", "local-llm"], ids)
+        self.assertEqual([], self._llama_target_calls())
+        self.assertEqual([], self.llama_hits)
 
     async def test_seats_clerk_occupant_no_8081(self) -> None:
         self.module.guardian._llama_up = False

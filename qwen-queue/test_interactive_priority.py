@@ -10,6 +10,7 @@ from unittest import mock
 
 from aiohttp import web
 
+import aiwa_swap
 import fleet_router
 import guardian_env
 import guardian_http_harness as harness
@@ -190,6 +191,46 @@ class LoopbackExceptionTests(InteractiveHttpBase):
             health = await self.health()
         self.assertFalse(health["interactive"]["enabled"])
         self.assertTrue(any("GUARDIAN_INTERACTIVE_TOKEN" in gap for gap in health["turn_on_gaps"]))
+
+    async def test_opt_in_consult_routing_and_local_llm_strip_token(self) -> None:
+        # Local-llm accepts interactive callers and strips the guardian bearer token before :8081.
+        self.module.guardian._llama_up = True
+        self.llama.healthy = True
+        with mock.patch.object(fleet_router, "LOOPBACK_REMOTES", frozenset()):
+            resp = await self.chat(AUTH, model="local-llm")
+            self.assertEqual(200, resp.status, await resp.text())
+            self.assertEqual("glm", resp.headers["X-Guardian-Seat"])
+            self.assertEqual([None], self.llama.auth_seen)
+
+        # With GUARDIAN_INTERACTIVE_ALLOW_CONSULT=true, consult works when occupied or gated,
+        # and downgrades safely to clerk without a gate.
+        with mock.patch.dict(os.environ, {"GUARDIAN_INTERACTIVE_ALLOW_CONSULT": "true"}), mock.patch.object(
+            fleet_router, "LOOPBACK_REMOTES", frozenset()
+        ):
+            resp = await self.chat(AUTH, model="consult")
+            self.assertEqual(200, resp.status, await resp.text())
+            self.assertEqual("clerk", resp.headers["X-Guardian-Seat"])
+
+            self.aiwa.occupant_id = fleet_router.SERVING_IDS["consult"]
+            fleet_router.occupant_cache.invalidate()
+            resp = await self.chat(AUTH, model="consult")
+            self.assertEqual(200, resp.status, await resp.text())
+            self.assertEqual("consult", resp.headers["X-Guardian-Seat"])
+            self.assertEqual(fleet_router.SERVING_IDS["consult"], self.aiwa.chat_hits[-1]["model"])
+            self.assertIsNone(self.aiwa.auth_seen[-1])
+
+            # Gated swap from clerk -> consult works when opted in.
+            self.aiwa.occupant_id = fleet_router.SERVING_IDS["clerk"]
+            fleet_router.occupant_cache.invalidate()
+            async def fake_swap(to, client, gate=None):
+                self.aiwa.occupant_id = fleet_router.SERVING_IDS[to]
+                fleet_router.occupant_cache.invalidate()
+                return web.json_response({"status": "ok", "occupant": to})
+            with mock.patch.object(aiwa_swap, "perform_swap", side_effect=fake_swap) as swap_mock:
+                resp = await self.chat({**AUTH, "X-Guardian-Gate": "operator"}, model="consult")
+                self.assertEqual(200, resp.status, await resp.text())
+                self.assertEqual("consult", resp.headers["X-Guardian-Seat"])
+                swap_mock.assert_called_once()
 
 
 class FlagsUnsetTests(InteractiveHttpBase):

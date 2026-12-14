@@ -86,10 +86,12 @@ from fleet_router import (
     guardian_error,
     handle_aiwa_completion,
     is_glm_metadata_get,
+    is_v1_models_get,
     llama_offline_response,
     seat_for_model,
     seats_snapshot,
     served_headers,
+    synthetic_v1_models_response,
 )
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1487,6 +1489,12 @@ async def proxy_handler(request: web.Request) -> web.StreamResponse:
     prefetched_body: bytes | None = None
 
     if fleet_router_enabled():
+        if is_v1_models_get(request):
+            return await synthetic_v1_models_response(
+                getattr(guardian, "_client", None),
+                llama_up=bool(guardian._llama_up),
+            )
+
         # Metadata stays GLM-only; skip live health probe, use `_llama_up` cache.
         if is_glm_metadata_get(request):
             if not guardian._llama_up:
@@ -1573,9 +1581,13 @@ async def _glm_proxy(
 
     # Build the upstream request.
     upstream_url = f"{guardian.llama_target}{request.path_qs}"
-    # Strip hop-by-hop headers, keep everything else (auth, content-type, etc.)
+    interactive_caller = interactive.is_interactive(request)
+    # Strip hop-by-hop headers (and guardian interactive token if present).
     fwd_headers = {
-        k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in HOP_BY_HOP
+        and not (interactive_caller and k.lower() == "authorization")
     }
     if body is None:
         body = await request.read()
@@ -1735,9 +1747,10 @@ async def _glm_proxy(
                 guardian.last_request_time = time.time()
 
     if is_real_work:
+        priority = interactive.PRIORITY_INTERACTIVE if interactive_caller else interactive.PRIORITY_DEFAULT
         # A direct generation cannot bypass the one-slot queue and evict its
         # context. It waits here rather than competing with queued work.
-        async with fleet_router.seat_slot("glm"), guardian.generation_lock:
+        async with fleet_router.seat_slot("glm", priority=priority), guardian.generation_lock:
             if req_json is not None:
                 return await forward_with_length_retry()
             return await forward()

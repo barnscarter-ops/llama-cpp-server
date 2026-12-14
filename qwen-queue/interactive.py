@@ -35,6 +35,11 @@ def preempt_enabled() -> bool:
     return os.environ.get("GUARDIAN_INTERACTIVE_PREEMPT", "false").strip().lower() in _TRUE
 
 
+def allow_consult() -> bool:
+    """Opt-in flag allowing authorized interactive callers to target the consult seat."""
+    return os.environ.get("GUARDIAN_INTERACTIVE_ALLOW_CONSULT", "false").strip().lower() in _TRUE
+
+
 def max_preempts_per_job() -> int:
     """0 means unlimited. A malformed value falls back to the default rather than disabling the cap."""
     raw = os.environ.get("GUARDIAN_PREEMPT_MAX_PER_JOB", "").strip()

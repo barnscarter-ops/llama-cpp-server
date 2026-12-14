@@ -132,8 +132,8 @@ module.exports = {
       shutdown_with_message: true,       // wrapper listens for PM2's IPC 'shutdown' and tree-kills the exe
 
       log_date_format: "YYYY-MM-DD HH:mm:ss",
-      error_file: "C:\\Workspace\\Infrastructure\\llama-cpp-server-vulkan\\logs\\local-llm-error.log",
-      out_file:   "C:\\Workspace\\Infrastructure\\llama-cpp-server-vulkan\\logs\\local-llm-out.log",
+      error_file: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\local-llm-error.log",
+      out_file:   "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\local-llm-out.log",
     },
 
     // ─────────────────────────────────────────────────────────────────────
@@ -155,15 +155,14 @@ module.exports = {
       interpreter: "python",
       cwd: "C:\\Workspace\\Infrastructure\\llama-cpp-server",
       env: {
-        HERMES_DECIDER_MODEL: "glm-5.2",
-        HERMES_DECIDER_PROVIDER: "custom:zai-coding",
+        HERMES_DECIDER_ENABLED: "false",
         FLEET_DEFAULT_SEAT: "clerk",
         // Origin defaults are true so a delete+start keeps router+swap
-        // ownership. Restore TTL stays 0 except watched sessions.
+        // ownership. Consult auto-restores to clerk after 15 min idle.
         FLEET_ROUTER: "true",
         FLEET_SWAP_OWNER: "true",
-        // consult idle restore TTL: 0 (never restore) except watched sessions.
-        CONSULT_IDLE_RESTORE_S: "0",
+        // consult idle restore TTL: 900s (15 min) auto-return to fast clerk.
+        CONSULT_IDLE_RESTORE_S: "900",
       },
 
       exec_mode: "fork",

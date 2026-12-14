@@ -98,6 +98,7 @@ class FakeLlama:
 
     def __init__(self) -> None:
         self.hits: list[tuple[str, str]] = []
+        self.auth_seen: list[str | None] = []
         self.healthy = True
         self.delay_s = 0.0
         self.in_flight = 0
@@ -110,6 +111,7 @@ class FakeLlama:
 
     async def chat(self, request: web.Request) -> web.Response:
         self.hits.append(("POST", request.path))
+        self.auth_seen.append(request.headers.get("Authorization"))
         self.in_flight += 1
         self.max_in_flight = max(self.max_in_flight, self.in_flight)
         try:
@@ -157,6 +159,7 @@ class GuardianHarnessCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         env = {
+            "GUARDIAN_ENV_FILE": str(Path(self.temp_dir.name) / "nonexistent.env"),
             "GUARDIAN_QUEUE_DB": str(Path(self.temp_dir.name) / "guardian.sqlite3"),
             "FLEET_ROUTER": "true",
             "AIWA_PROXY_LOOPBACK_ONLY": "true",

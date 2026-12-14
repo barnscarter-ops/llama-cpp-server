@@ -223,7 +223,9 @@ async def handle_completion(
             resp = needs_approval_response(guardian.approvals.create_pending(task_id))
             resp.headers.update(seat_hdrs)
             return resp
-        fwd_body, fwd_headers = fleet_router.prepare_forward(request, body, seat)
+        fwd_body, fwd_headers = fleet_router.prepare_forward(
+            request, body, seat, interactive_caller=interactive_caller
+        )
 
         async def run() -> web.StreamResponse:
             return await fleet_router.forward_aiwa(
