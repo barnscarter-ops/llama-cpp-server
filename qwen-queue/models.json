@@ -9,39 +9,41 @@
       "egress": "pc",
       "cost_per_1k_in": 0,
       "cost_per_1k_out": 0,
-      "context_tokens": 131072,
+      "context_tokens": 98304,
       "quality_tier": 1,
       "max_concurrent": 1,
       "readiness_source": "workbench_state",
       "needs_approval": false,
-      "wake_seconds": 45,
+      "wake_seconds": 10,
       "sources": {
-        "context_tokens": "ecosystem.config.cjs local-llm args: --ctx-size 131072 --parallel 1 (Qwen3.6-35B-A3B-UD-IQ3_XXS); repo copy edited 2026-08-26, live PM2 args not yet compared",
+        "context_tokens": "ecosystem.config.cjs local-llm args: --ctx-size 98304 -ctk q4_0 -ctv q4_0 --spec-type draft-mtp (Qwen4-35B-A3B-UD-IQ2_S + engram-IQ4_NL, CUDA b13298, ~1.1 GiB desktop VRAM headroom)",
         "quality_tier": "Carter confirmed 2026-10-13 (heavily quantized, known loop quirk)",
-        "max_concurrent": "Guardian rule: one task per local model"
+        "max_concurrent": "Guardian rule: one task per local model",
+        "wake_seconds": "Benchmarked 2026-12-14: 6.2s cold load on RTX 4060 Ti"
       },
-      "unmeasured": ["wake_seconds"]
+      "unmeasured": []
     },
     {
-      "id": "ornith-r9700",
+      "id": "qwen4-r9700",
       "seat": "clerk",
       "locality": "local",
       "host": "r9700",
       "egress": "lan",
       "cost_per_1k_in": 0,
       "cost_per_1k_out": 0,
-      "context_tokens": 131072,
+      "context_tokens": 262144,
       "quality_tier": 1,
       "max_concurrent": 1,
       "readiness_source": "aiwa_occupant",
       "needs_approval": false,
-      "wake_seconds": 60,
+      "wake_seconds": 20,
       "sources": {
-        "context_tokens": "690-routing/llama-ornith.service: -c 131072 -np 1 (captured live on CT 210, 2026-10-17)",
-        "quality_tier": "Carter confirmed 2026-10-13 for Nemotron; carried to Ornith (same fast-executor role) until real-world use says otherwise",
-        "max_concurrent": "Guardian rule: one task per local model"
+        "context_tokens": "690-routing/llama-qwen4.service: -c 262144 -ctk q8_0 -ctv q8_0 -np 1 --spec-type draft-mtp (Qwen4-35B-A3B-UD-Q4_K_XL + engram-IQ4_NL, Vulkan b13298, benchmarked 2026-12-14)",
+        "quality_tier": "Benchmarked 2026-12-14: 9/10 fast, 10/10 thinking, 3/3 tools (fast-executor clerk role)",
+        "max_concurrent": "Guardian rule: one task per local model",
+        "wake_seconds": "Benchmarked 2026-12-14: 15.1s cold load on CT 210 R9700"
       },
-      "unmeasured": ["wake_seconds"]
+      "unmeasured": []
     },
     {
       "id": "qwen27b-r9700",
@@ -63,7 +65,9 @@
         "wake_seconds": "Carter: swap is about a minute (not timed)",
         "max_concurrent": "Guardian rule: one task per local model"
       },
-      "unmeasured": ["wake_seconds"]
+      "unmeasured": [
+        "wake_seconds"
+      ]
     },
     {
       "id": "deepseek-flash",
@@ -84,7 +88,11 @@
         "quality_tier": "Carter confirmed 2026-10-13",
         "max_concurrent": "Carter confirmed 2026-10-13 (two concurrent cloud calls)"
       },
-      "unmeasured": ["context_tokens", "cost_per_1k_in", "cost_per_1k_out"]
+      "unmeasured": [
+        "context_tokens",
+        "cost_per_1k_in",
+        "cost_per_1k_out"
+      ]
     }
   ]
 }

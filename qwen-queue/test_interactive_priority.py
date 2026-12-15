@@ -19,7 +19,7 @@ import model_registry as mr
 import model_slots
 from guardian_http_harness import GuardianHarnessCase
 
-CLERK_MODEL = "ornith-r9700"
+CLERK_MODEL = "qwen4-r9700"
 TOKEN = "chat-token-" + "x" * 40
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 REQ = {"model": "clerk", "messages": [{"role": "user", "content": "hi"}]}

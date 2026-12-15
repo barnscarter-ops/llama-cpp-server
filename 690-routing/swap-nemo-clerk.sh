@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop manual Qwen consult and start the systemd clerk (llama-ornith.service since 2026-10-17) on :8080.
+# Stop manual Qwen consult and start the systemd clerk (llama-qwen4.service since 2026-12-14) on :8080.
 # Flags live in the unit — do not launch the clerk by hand here. Script name kept: Guardian and the benchmark harness call it by this name.
 # Usage: /opt/llama/swap-nemo-clerk.sh
 set -euo pipefail
@@ -16,15 +16,16 @@ if ! flock -n 9; then
   exit 1
 fi
 
-if systemctl is-active --quiet llama-ornith; then
-  echo "systemd llama-ornith already active; not pkill'ing the clerk"
+if systemctl is-active --quiet llama-qwen4; then
+  echo "systemd llama-qwen4 already active; not pkill'ing the clerk"
   echo "GET /v1/models"
   curl -sS --max-time 10 "$MODELS"
   echo
   exit 0
 fi
 
-echo "Stopping manual llama-server (Qwen consult)..."
+echo "Stopping retired clerk units and manual llama-server (Qwen consult)..."
+systemctl stop llama-ornith llama-server || true
 # Only reached when systemd is inactive. [l] form avoids pkill self-match.
 pkill -f '[l]lama-server' || true
 for _ in $(seq 1 30); do
@@ -37,8 +38,8 @@ if pgrep -f '[l]lama-server' >/dev/null 2>&1; then
 fi
 rm -f "$PIDFILE"
 
-echo "Starting systemd llama-ornith (clerk)..."
-systemctl start llama-ornith
+echo "Starting systemd llama-qwen4 (clerk)..."
+systemctl start llama-qwen4
 
 ok=0
 for _ in $(seq 1 180); do
@@ -50,7 +51,7 @@ for _ in $(seq 1 180); do
 done
 if [ "$ok" != 1 ]; then
   echo "Clerk failed to become healthy within 360s" >&2
-  systemctl status llama-ornith --no-pager >&2 || true
+  systemctl status llama-qwen4 --no-pager >&2 || true
   exit 1
 fi
 

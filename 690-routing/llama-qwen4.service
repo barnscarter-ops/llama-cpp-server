@@ -1,0 +1,20 @@
+[Unit]
+Description=llama.cpp server (Vulkan) - Qwen4 35B-A3B UD-Q4_K_XL + Engram IQ4_NL (R9700 resting model)
+After=network-online.target
+Wants=network-online.target
+# Why: one model per machine; starting this unit stops retired clerk units (llama-ornith.service and llama-server.service, kept disabled for rollback).
+Conflicts=llama-ornith.service llama-server.service
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=/opt/llama-b13298/llama-b13298
+# Benchmarked live on CT 210 R9700 Vulkan (b13298), 2026-12-14:
+#   - 262144 ctx, q8_0 KV, -ub 1024, --spec-type draft-mtp (83% accept), --reasoning off
+#   - 139.3 tok/s gen (142.2 tok/s with per-request thinking), 1861 tok/s prefill, 9/10 fast / 10/10 thinking, 3/3 tools
+#   - Peak GPU 30.4 / 32.6 GiB (~2.2 GiB headroom); CT 210 RAM 3.9 / 16 GiB via -lzm on + per_layer_token_embd=CPU
+ExecStart=/opt/llama-b13298/llama-b13298/llama-server -m /opt/llama/models/Qwen4-35B-A3B/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf --ple /opt/llama/models/Qwen4-35B-A3B/Qwen4-35B-A3B-engram-IQ4_NL.gguf_file --host 0.0.0.0 --port 8080 -ngl 999 --fit off -ot per_layer_token_embd=CPU -c 262144 -ctk q8_0 -ctv q8_0 -b 2048 -ub 1024 -lzm on --flash-attn on -np 1 --jinja --cont-batching --reasoning off --spec-type draft-mtp --repeat-penalty 1.0 --min-p 0.01 --alias qwen4-35b-a3b
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -12,9 +12,9 @@ from test_task_api import TaskHttpBase, payload
 
 REQ = {"messages": [{"role": "user", "content": "hi"}]}
 WB = "workbench-local"
-CLERK = "ornith-r9700"
+CLERK = "qwen4-r9700"
 # What callers put in request.model, mapped to the registry model that must serve it.
-ALIAS_TO_MODEL = {"local-llm": WB, "ornith-1.5-35b-a3b": CLERK}
+ALIAS_TO_MODEL = {"local-llm": WB, "qwen4-35b-a3b": CLERK}
 
 
 class StaticDecider:

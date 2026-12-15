@@ -58,7 +58,7 @@ module.exports = {
       // Wrapper, not the exe — Windows kill-reliability fix for llama-server
       // above (this entry is the one that hit the 687-restart loop 2026-08-07).
       script: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\launch-llama.cjs",
-      cwd: "C:\\Workspace\\Infrastructure\\llama-cpp-server-cuda-b10488",
+      cwd: "C:\\Workspace\\Infrastructure\\llama-cpp-server-cuda-b13298",
 
       // ── X870E PROFILE (2026-08-18): CUDA on the 4060 Ti 16GB ─────────
       // The R9700 (and its Vulkan build + Nemotron pairing) moved to the
@@ -92,15 +92,24 @@ module.exports = {
         // prefill gate confirmed in template AND live). Known quirk: golf-
         // style prompts ("write a one-liner") trigger perfectionism loops.
         // ROLLBACK: GLM path + ctx 49152 (commit 47437bf).
-        "C:\\Workspace\\Infrastructure\\llama-cpp-server-cuda-b10488\\llama-server.exe",
-        "--model",      "C:\\Workspace\\Infrastructure\\llama-cpp-server\\models\\Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf",
+        // CUTOVER 2026-12-14: Qwen4-35B-A3B-UD-IQ2_S + Engram IQ4_NL on CUDA 12.4 b13298.
+        // Tuned 98304 ctx / q4_0 KV / draft-mtp: ~149 tok/s gen, 10/10 HumanEval, 3/3 tools,
+        // ~15.2-15.3 GiB peak VRAM (~1.1 GiB desktop headroom vs 15.88 GiB at q8_0),
+        // 0 MiB shared spill. --fit off prevents auto layer offload; -lzm on pages
+        // Engram lazily on CPU. --reasoning off replaces deprecated chat_template_kwargs.
+        // ROLLBACK: revert cwd/exe to llama-cpp-server-cuda-b10488 and Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf.
+        "C:\\Workspace\\Infrastructure\\llama-cpp-server-cuda-b13298\\llama-server.exe",
+        "--model",      "C:\\Workspace\\Infrastructure\\llama-cpp-server\\models\\Qwen4-35B-A3B\\Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf",
+        "--ple",        "C:\\Workspace\\Infrastructure\\llama-cpp-server\\models\\Qwen4-35B-A3B\\Qwen4-35B-A3B-engram-IQ4_NL.gguf_file",
         "--host",       "127.0.0.1",
         "--port",       "8081",
         "--alias",      "local-llm",
         "--gpu-layers", "99",
-        "--ctx-size",   "131072",
-        "--cache-type-k", "f16",
-        "--cache-type-v", "f16",
+        "--fit",        "off",
+        "-ot",          "per_layer_token_embd=CPU",
+        "--ctx-size",   "98304",
+        "--cache-type-k", "q4_0",
+        "--cache-type-v", "q4_0",
 
         "--parallel",   "1",
         "--jinja",
@@ -108,14 +117,9 @@ module.exports = {
         "--ubatch-size", "1024",
         "--cont-batching",
         "--flash-attn",  "on",
+        "-lzm",          "on",
+        "--spec-type",   "draft-mtp",
         "--reasoning",   "off",
-        // Server-side thinking kill for Qwen3.6 (shortlist gotcha): template
-        // defaults thinking ON and there is no /no_think. This makes
-        // enable_thinking:false the DEFAULT for every client request — clients
-        // that want reasoning can override per-request with
-        // chat_template_kwargs {"enable_thinking": true}. Without this, agents
-        // hit the reasoning-explosion failure at context depth.
-        "--chat-template-kwargs", "{\"enable_thinking\":false}",
         "--repeat-penalty", "1.0",
         "--min-p",      "0.01",
       ],

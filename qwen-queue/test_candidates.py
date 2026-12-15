@@ -30,13 +30,13 @@ class TableTests(unittest.TestCase):
         result = build_candidates(state(), "pc", 10.0)
         self.assertEqual(["workbench-local"], ids(result))
         reasons = dict(result.excluded)
-        self.assertEqual("egress_exceeds_clearance", reasons["ornith-r9700"])
+        self.assertEqual("egress_exceeds_clearance", reasons["qwen4-r9700"])
         self.assertEqual("egress_exceeds_clearance", reasons["qwen27b-r9700"])
         self.assertEqual("egress_exceeds_clearance", reasons["deepseek-flash"])
 
     def test_lan_job_sees_workbench_and_r9700_never_cloud(self) -> None:
         result = build_candidates(state(), "lan", 10.0)
-        self.assertEqual(["workbench-local", "ornith-r9700", "qwen27b-r9700"], ids(result))
+        self.assertEqual(["workbench-local", "qwen4-r9700", "qwen27b-r9700"], ids(result))
 
     def test_internet_job_sees_everything_affordable(self) -> None:
         result = build_candidates(state(), "internet", 10.0)
@@ -51,8 +51,8 @@ class TableTests(unittest.TestCase):
 
     def test_unavailable_models_are_dropped(self) -> None:
         gone = mr.Readiness(mr.UNAVAILABLE, reason="aiwa_unreachable")
-        result = build_candidates(state(ornith_r9700=gone), "lan", 10.0)
-        self.assertNotIn("ornith-r9700", ids(result))
+        result = build_candidates(state(qwen4_r9700=gone), "lan", 10.0)
+        self.assertNotIn("qwen4-r9700", ids(result))
 
     def test_needs_approval_model_is_included_and_flagged(self) -> None:
         needs = mr.Readiness(mr.NEEDS_APPROVAL, seconds=60)
@@ -68,9 +68,12 @@ class TableTests(unittest.TestCase):
         self.assertEqual(45.0, result.candidates[0].wake_seconds)
 
     def test_context_too_small_excluded(self) -> None:
-        result = build_candidates(state(), "internet", 10.0, TaskLimits(input_tokens=100_000))
-        self.assertEqual({"workbench-local", "ornith-r9700", "qwen27b-r9700"}, set(ids(result)))
-        self.assertEqual("context_too_small", dict(result.excluded)["deepseek-flash"])
+        result_80k = build_candidates(state(), "internet", 10.0, TaskLimits(input_tokens=80_000))
+        self.assertEqual({"workbench-local", "qwen4-r9700", "qwen27b-r9700"}, set(ids(result_80k)))
+        result_100k = build_candidates(state(), "internet", 10.0, TaskLimits(input_tokens=100_000))
+        self.assertEqual({"qwen4-r9700", "qwen27b-r9700"}, set(ids(result_100k)))
+        self.assertEqual("context_too_small", dict(result_80k.excluded)["deepseek-flash"])
+        self.assertEqual("context_too_small", dict(result_100k.excluded)["workbench-local"])
 
     def test_cost_ceiling_excludes_paid_models(self) -> None:
         limits = TaskLimits(input_tokens=10_000, max_output_tokens=4_000)
