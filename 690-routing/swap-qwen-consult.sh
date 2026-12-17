@@ -7,8 +7,8 @@ set -euo pipefail
 
 LOCK=/opt/llama/swap.lock
 BIN=/opt/llama/src/build/bin/llama-server
-MODEL=/opt/llama/models/Qwen3.8-27B-UD-Q6_K.gguf
-MTP=/opt/llama/models/mtp-Qwen3.8-27B-Q4_0.gguf
+MODEL=/mnt/model-library/Qwen3.8-27B-UD-Q6_K.gguf
+MTP=/mnt/model-library/mtp-Qwen3.8-27B-Q4_0.gguf
 LOG=/opt/llama/qwen-consult.log
 PIDFILE=/opt/llama/qwen-consult.pid
 HEALTH=http://127.0.0.1:8080/health
@@ -41,7 +41,7 @@ nohup "$BIN" \
   -m "$MODEL" \
   -md "$MTP" \
   --spec-type draft-mtp \
-  --mmproj /opt/llama/models/mmproj-Qwen3.8-27B-F16.gguf \
+  --mmproj /mnt/model-library/mmproj-Qwen3.8-27B-F16.gguf \
   --host 0.0.0.0 --port 8080 \
   -ngl 999 -c 262144 \
   -fa on -ctk q8_0 -ctv q8_0 \

@@ -141,47 +141,44 @@ module.exports = {
     },
 
     // ─────────────────────────────────────────────────────────────────────
-    //  llama-guardian — on-demand lifecycle proxy for llama-server.
+    //  workbench-seat — lightweight Windows PC seat daemon + local :8080 forwarder.
     //
-    //  Owns port 8080 (where MCC connects). Proxies to llama on
-    //  internal port 8081. Pre-warms llama when MCC boots, and
-    //  stops llama after 30 min idle. See llama-guardian.py for full docs.
+    //  Replaces local llama-guardian after migrating llama-guardian 24/7 to AIWA
+    //  (2026-12-17). Owns two listeners:
+    //    - 0.0.0.0:8082 (Bearer WORKBENCH_SEAT_TOKEN): wakes/sleeps local-llm
+    //      with the 8 GB Windows RAM gate + GPU placement probe + safety reaper,
+    //      and proxies /v1/* to 127.0.0.1:8081 for AIWA Guardian.
+    //    - 127.0.0.1:8080 (loopback only): transparent forwarder to AIWA Guardian
+    //      (192.168.1.12:8080 / 100.87.155.47:8080) so legacy localhost:8080 tools
+    //      keep working without config changes.
     //
-    //  This app ALWAYS auto-starts (~40MB RAM). It controls local-llm's
-    //  lifecycle — local-llm itself stays stopped until the guardian or a
-    //  user starts it.
+    //  ROLLBACK: restore script to llama-guardian.py and FLEET_ROUTER/SWAP_OWNER env.
     // ─────────────────────────────────────────────────────────────────────
     {
-      name: "llama-guardian",
-
-      // Run the guardian with the system Python (has aiohttp installed).
-      script: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\qwen-queue\\llama-guardian.py",
+      name: "workbench-seat",
+      script: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\qwen-queue\\workbench-seat-daemon.py",
       interpreter: "python",
       cwd: "C:\\Workspace\\Infrastructure\\llama-cpp-server",
       env: {
-        HERMES_DECIDER_ENABLED: "false",
-        FLEET_DEFAULT_SEAT: "clerk",
-        // Origin defaults are true so a delete+start keeps router+swap
-        // ownership. Consult auto-restores to clerk after 15 min idle.
-        FLEET_ROUTER: "true",
-        FLEET_SWAP_OWNER: "true",
-        // consult idle restore TTL: 900s (15 min) auto-return to fast clerk.
-        CONSULT_IDLE_RESTORE_S: "900",
+        WORKBENCH_SEAT_HOST: "0.0.0.0",
+        WORKBENCH_SEAT_PORT: "8082",
+        WORKBENCH_FWD_HOST: "127.0.0.1",
+        WORKBENCH_FWD_PORT: "8080",
+        AIWA_GUARDIAN_URLS: "http://192.168.1.12:8080,http://100.87.155.47:8080",
       },
 
       exec_mode: "fork",
-      autorestart: true,                 // Guardian must always be up — it's the gateway
+      autorestart: true,
       watch: false,
-      max_memory_restart: "500M",
+      max_memory_restart: "300M",
 
-      // Crash-loop protection
       min_uptime: "10s",
       max_restarts: 5,
       restart_delay: 5000,
 
       log_date_format: "YYYY-MM-DD HH:mm:ss",
-      error_file: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\llama-guardian-error.log",
-      out_file:    "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\llama-guardian-out.log",
+      error_file: "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\workbench-seat-error.log",
+      out_file:   "C:\\Workspace\\Infrastructure\\llama-cpp-server\\logs\\workbench-seat-out.log",
     },
   ],
 };

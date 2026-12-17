@@ -52,6 +52,24 @@ def swap_owner_enabled() -> bool:
     }
 
 
+def swap_local_enabled() -> bool:
+    """When guardian runs directly on the AIWA Proxmox host, invoke lxc-attach locally (no SSH)."""
+    return os.environ.get("AIWA_SWAP_LOCAL", "false").strip().lower() in {
+        "true",
+        "1",
+        "yes",
+    }
+
+
+def workboard_announce_optional() -> bool:
+    """When running on AIWA without a local writable WORKBOARD.md, warn instead of refusing swaps."""
+    return os.environ.get("WORKBOARD_ANNOUNCE_OPTIONAL", "false").strip().lower() in {
+        "true",
+        "1",
+        "yes",
+    }
+
+
 def workboard_path() -> str:
     return os.environ.get("WORKBOARD_PATH", WORKBOARD_DEFAULT_PATH)
 
@@ -174,19 +192,26 @@ def announce_workboard(path: str, to: str) -> bool:
 # ─────────────────────────────────────────────────────────────────────────────
 
 async def run_swap_ssh(to: str) -> tuple[int, str]:
-    """SSH to the Proxmox host and run the CT 210 swap script. Returns (rc, combined)."""
-    remote = f"lxc-attach -n {CT} -- /opt/llama/{SWAP_SCRIPTS[to]}"
-    # Session-0 / PM2 stdin is not a TTY. Without BatchMode, OpenSSH waits forever
-    # on host-key or askpass prompts and the swap never enters CT 210.
+    """Run the CT 210 swap script (locally via lxc-attach on AIWA, or over SSH from Windows)."""
+    script_path = f"/opt/llama/{SWAP_SCRIPTS[to]}"
+    if swap_local_enabled():
+        cmd = ["lxc-attach", "-n", CT, "--", script_path]
+    else:
+        remote = f"lxc-attach -n {CT} -- {script_path}"
+        # Session-0 / PM2 stdin is not a TTY. Without BatchMode, OpenSSH waits forever
+        # on host-key or askpass prompts and the swap never enters CT 210.
+        cmd = [
+            "ssh",
+            "-i", SSH_KEY,
+            "-T",
+            "-o", "BatchMode=yes",
+            "-o", "ConnectTimeout=15",
+            "-o", f"UserKnownHostsFile={SSH_KNOWN_HOSTS}",
+            SSH_HOST,
+            remote,
+        ]
     proc = await asyncio.create_subprocess_exec(
-        "ssh",
-        "-i", SSH_KEY,
-        "-T",
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=15",
-        "-o", f"UserKnownHostsFile={SSH_KNOWN_HOSTS}",
-        SSH_HOST,
-        remote,
+        *cmd,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -319,11 +344,14 @@ def _host_exclusive():
 async def _swap_locked(to: str, client) -> object:
     path = workboard_path()
     if not announce_workboard(path, to):
-        return guardian_error(
-            f"WORKBOARD missing or unwritable at {path}; refusing to swap.",
-            "workboard_missing",
-            503,
-        )
+        if workboard_announce_optional():
+            log.warning(f"WORKBOARD not writable at {path}; proceeding because WORKBOARD_ANNOUNCE_OPTIONAL=true")
+        else:
+            return guardian_error(
+                f"WORKBOARD missing or unwritable at {path}; refusing to swap.",
+                "workboard_missing",
+                503,
+            )
 
     exit_code, combined = await run_swap_ssh(to)
     code = classify_ssh(exit_code, combined)

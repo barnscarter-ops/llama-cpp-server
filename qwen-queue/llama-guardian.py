@@ -337,7 +337,10 @@ class Guardian:
 
     @property
     def llama_target(self) -> str:
-        """Base URL of the backing llama-server."""
+        """Base URL of the backing llama-server (local loopback or remote Workbench seat daemon)."""
+        remote = workbench_seat_url()
+        if remote:
+            return remote
         return f"http://{LLAMA_HOST}:{LLAMA_PORT}"
 
     async def is_llama_up(self) -> bool:
@@ -358,7 +361,9 @@ class Guardian:
             return False
         try:
             async with client.get(
-                f"{self.llama_target}/v1/health", timeout=ClientTimeout(total=2.0)
+                f"{self.llama_target}/v1/health",
+                headers=workbench_seat_headers(),
+                timeout=ClientTimeout(total=2.0),
             ) as resp:
                 return resp.status == 200
         except (ClientError, asyncio.TimeoutError, OSError):
@@ -383,18 +388,58 @@ guardian = Guardian()
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def workbench_seat_url() -> str | None:
+    """Optional remote Workbench 4060 Ti seat daemon URL when guardian runs on AIWA."""
+    raw = os.environ.get("WORKBENCH_SEAT_URL", "").strip().rstrip("/")
+    return raw or None
+
+
+def workbench_seat_headers() -> dict[str, str]:
+    """Bearer header for the remote Workbench seat daemon (empty in local Windows mode)."""
+    tok = os.environ.get("WORKBENCH_SEAT_TOKEN", "").strip()
+    if tok and workbench_seat_url():
+        return {"Authorization": f"Bearer {tok}"}
+    return {}
+
+
+async def _remote_seat_post(path: str, *, payload: dict | None = None, timeout_s: float = 30.0) -> tuple[int, dict | None, str]:
+    """POST to the remote Workbench seat daemon. Returns (status_code, json_body_or_None, raw_text)."""
+    base = workbench_seat_url()
+    client = getattr(guardian, "_client", None)
+    if not base or client is None:
+        return 0, None, "remote seat client unavailable"
+    try:
+        async with client.post(
+            f"{base}{path}",
+            json=payload or {},
+            headers=workbench_seat_headers(),
+            timeout=ClientTimeout(total=timeout_s),
+        ) as resp:
+            raw = await resp.text()
+            try:
+                data = json.loads(raw) if raw else {}
+            except json.JSONDecodeError:
+                data = None
+            return resp.status, data, raw
+    except (ClientError, asyncio.TimeoutError, OSError) as exc:
+        return 0, None, str(exc)
+
+
 async def pm2(action: str) -> tuple[bool, str]:
-    """Run a pm2 start/stop command. Returns (success, output).
-
-    We shell out to pm2 rather than using the programmatic API because pm2's
-    daemon is the source of truth for process state — using the CLI keeps us
-    consistent with everything else on this box.
-
-    Windows note: `pm2` is installed as `pm2.cmd` (a batch wrapper around the
-    Node script). create_subprocess_exec can't resolve bare `pm2` on Windows,
-    so we resolve the full path to pm2.cmd at startup and use that. On Linux/
-    macOS the `.cmd` suffix doesn't exist so we fall back to `pm2`.
-    """
+    """Run a pm2 start/stop command (or delegate to remote Workbench seat daemon when on AIWA)."""
+    if workbench_seat_url():
+        endpoint = "/__seat/wake" if action == "start" else "/__seat/sleep"
+        status, data, raw = await _remote_seat_post(
+            endpoint,
+            payload={"reason": f"guardian:{action}"},
+            timeout_s=HEALTH_TIMEOUT_S + 30 if action == "start" else 30.0,
+        )
+        ok = status == 200 and (data or {}).get("status") == "ok"
+        if ok and action == "stop":
+            guardian.last_stop_time = time.time()
+            guardian._llama_up = False
+        log.info(f"remote seat {endpoint} -> status={status} ok={ok}")
+        return ok, raw[:300]
     try:
         proc = await asyncio.create_subprocess_exec(
             *_pm2_cmd(action),
@@ -456,6 +501,9 @@ def _pm2_get_llama_pid() -> tuple[str, int]:
       - status: 'online' | 'stopped' | 'errored' | 'unknown'
       - pid: PM2-tracked PID, or 0 if not online
     """
+    if workbench_seat_url():
+        log.info("single-llama enforcer disabled on AIWA (delegated to remote workbench-seat daemon)")
+        return
     import subprocess
     try:
         creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
@@ -479,6 +527,9 @@ def _pm2_get_llama_pid() -> tuple[str, int]:
 
 def _llama_pids() -> list[int]:
     """Return every running llama-server PID without relying on PM2 state."""
+    if workbench_seat_url():
+        log.info("single-llama enforcer disabled on AIWA (delegated to remote workbench-seat daemon)")
+        return
     import subprocess
 
     result = subprocess.run(
@@ -496,6 +547,9 @@ def _llama_pids() -> list[int]:
 
 def _llama_listener_pid() -> int | None:
     """Return the PID listening on llama's internal port, if there is one."""
+    if workbench_seat_url():
+        log.info("single-llama enforcer disabled on AIWA (delegated to remote workbench-seat daemon)")
+        return
     import subprocess
 
     result = subprocess.run(
@@ -548,6 +602,7 @@ async def _gpu_placement_ok(reason: str) -> bool:
         async with guardian._client.post(
             f"{guardian.llama_target}/v1/chat/completions",
             json=payload,
+            headers=workbench_seat_headers(),
             timeout=ClientTimeout(total=GPU_PROBE_TIMEOUT_S),
         ) as resp:
             body = await resp.json()
@@ -666,6 +721,8 @@ def start_failure_message() -> str:
         )
     if guardian.last_start_failure == "gpu_placement":
         return "Local model loaded on CPU fallback and was stopped (GPU placement probe failed)."
+    if guardian.last_start_failure == "workbench_offline":
+        return "Workbench PC 4060 Ti seat is offline or unreachable."
     return "Local model did not become healthy before the queue timeout."
 
 
@@ -677,6 +734,45 @@ async def ensure_llama_started(reason: str) -> bool:
     # Fast path: already up.
     if await guardian.is_llama_up():
         return True
+
+    # Remote Workbench seat mode (guardian running on AIWA): delegate RAM gate,
+    # PM2 wake, and GPU placement probe to the Windows workbench-seat-daemon.
+    if workbench_seat_url():
+        async with guardian.start_lock:
+            if await guardian.is_llama_up():
+                guardian._llama_up = True
+                return True
+            log.info(f"waking remote Workbench seat ({reason})...")
+            status, data, raw = await _remote_seat_post(
+                "/__seat/wake",
+                payload={"reason": reason},
+                timeout_s=HEALTH_TIMEOUT_S + 30,
+            )
+            if status == 200 and (data or {}).get("status") == "ok":
+                guardian._llama_up = True
+                guardian.last_request_time = time.time()
+                guardian.last_start_failure = None
+                log.info(f"remote Workbench seat is up ({reason})")
+                return True
+            code = (data or {}).get("code") or (data or {}).get("status")
+            if code == "ram_low":
+                guardian.ram_refusals += 1
+                guardian.last_ram_refusal = (data or {}).get("ram") or {
+                    "time": datetime.now(timezone.utc).isoformat(),
+                    "reason": reason,
+                    "available_gb": (data or {}).get("available_gb"),
+                    "min_free_gb": MIN_FREE_RAM_GB,
+                }
+                guardian.last_start_failure = "ram_low"
+            elif code == "gpu_placement":
+                guardian.last_start_failure = "gpu_placement"
+            elif status == 0:
+                guardian.last_start_failure = "workbench_offline"
+                log.warning(f"remote Workbench seat unreachable ({reason}): {raw[:160]}")
+            else:
+                guardian.last_start_failure = "health_timeout"
+                log.warning(f"remote Workbench wake failed ({reason}): status={status} body={raw[:160]}")
+            return False
 
     # Slow path: serialize. Only one caller actually issues pm2 start;
     # everyone else waits on the lock, then re-checks.
@@ -1565,14 +1661,15 @@ async def _glm_proxy(
         # Holding the HTTP request for 30–60s of GGUF load usually just produces
         # client timeouts / ugly status codes. Agents/orchestrator/MCC retry once
         # (or the human resends) — by then the local model is ready.
-        allowed, available = ram_ok_for_cold_start("request")
-        if not allowed:
-            # Don't promise "warming" — nothing is loading. The same gate inside
-            # ensure_llama_started() covers the pre-warm and queue paths.
-            guardian.last_start_failure = "ram_low"
-            resp = ram_low_response(available)
-            resp.headers.update(seat_hdrs)
-            return resp
+        if not workbench_seat_url():
+            allowed, available = ram_ok_for_cold_start("request")
+            if not allowed:
+                # Don't promise "warming" — nothing is loading. The same gate inside
+                # ensure_llama_started() covers the pre-warm and queue paths.
+                guardian.last_start_failure = "ram_low"
+                resp = ram_low_response(available)
+                resp.headers.update(seat_hdrs)
+                return resp
         log.info("cold generation request — starting local model (async start + friendly 503)")
         asyncio.create_task(ensure_llama_started(reason="request"))
         resp = warming_response()
@@ -1587,8 +1684,9 @@ async def _glm_proxy(
         k: v
         for k, v in request.headers.items()
         if k.lower() not in HOP_BY_HOP
-        and not (interactive_caller and k.lower() == "authorization")
+        and not ((interactive_caller or workbench_seat_url()) and k.lower() == "authorization")
     }
+    fwd_headers.update(workbench_seat_headers())
     if body is None:
         body = await request.read()
     body, model_alias_normalized = normalize_legacy_model_alias(body)
@@ -1946,7 +2044,10 @@ async def run_queued_job(job: QueueJob) -> None:
                     total=QUEUE_JOB_TIMEOUT_S + 15, sock_connect=10, sock_read=QUEUE_JOB_TIMEOUT_S
                 )
                 async with guardian._client.post(
-                    f"{guardian.llama_target}/v1/chat/completions", json=job.request, timeout=timeout
+                    f"{guardian.llama_target}/v1/chat/completions",
+                    json=job.request,
+                    headers=workbench_seat_headers(),
+                    timeout=timeout,
                 ) as upstream_resp:
                     body = await upstream_resp.read()
                     if len(body) > QUEUE_MAX_RESULT_BYTES:
@@ -2125,15 +2226,10 @@ async def _port_open(host: str, port: int) -> bool:
 
 
 async def prewarm_watcher(app: web.Application) -> None:
-    """Watch the MCC port. On down→up transition, pre-warm llama.
-
-    Why this matters: at boot, PM2 resurrects guardian + MCC at roughly
-    the same time. By the time MCC is listening, the guardian sees it and
-    starts llama. So llama is hot ~20s after boot, BEFORE any real request
-    arrives — no cold-start latency for users.
-
-    Same logic applies if MCC is manually restarted later.
-    """
+    """Watch the MCC port. On down→up transition, pre-warm llama."""
+    if workbench_seat_url() or os.environ.get("GUARDIAN_DISABLE_PREWARM", "").strip().lower() in {"1", "true", "yes"}:
+        log.info("prewarm watcher disabled (remote workbench seat mode)")
+        return
     # Track the last-seen state of each watched port so we only fire on
     # the down→up EDGE, not every poll while it stays up.
     last_state: dict[int, bool] = {p: False for p in PREWARM_PORTS}
@@ -2178,7 +2274,9 @@ async def slot_activity_poller(app: web.Application) -> None:
                 continue
             try:
                 async with guardian._client.get(
-                    f"{guardian.llama_target}/slots", timeout=aiohttp.ClientTimeout(total=3)
+                    f"{guardian.llama_target}/slots",
+                    headers=workbench_seat_headers(),
+                    timeout=aiohttp.ClientTimeout(total=3),
                 ) as resp:
                     if resp.status == 200:
                         slots = await resp.json()
@@ -2214,6 +2312,9 @@ async def enforce_single_llama(app: web.Application) -> None:
     crash-loop stopped only on manual intervention. PM2 as source of
     truth breaks that feedback loop.
     """
+    if workbench_seat_url():
+        log.info("single-llama enforcer disabled on AIWA (delegated to remote workbench-seat daemon)")
+        return
     import subprocess
 
     # Run once at startup immediately, then poll every 30s.
