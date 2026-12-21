@@ -14,7 +14,7 @@ import model_slots
 from guardian_http_harness import GuardianHarnessCase
 
 CLERK_ID = "qwen4-35b-a3b"
-CONSULT_ID = "qwen3.8-27b"
+CONSULT_ID = "muse-glimmer-1.5"
 
 
 class ModelSlotsUnitTests(unittest.IsolatedAsyncioTestCase):

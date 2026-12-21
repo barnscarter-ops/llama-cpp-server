@@ -1,0 +1,24 @@
+{
+  "name": "aiwa-glimmer15-q4-c262k-high",
+  "host": "aiwa-ct210-r9700",
+  "power_cap_w": 300.0,
+  "load_seconds": 12.3,
+  "bench_seconds": 410.3,
+  "vram_peak": 25562,
+  "vram_detail": {
+    "vram_mib": 24846,
+    "gtt_mib": 902,
+    "total_mib": 25562
+  },
+  "temp_peak_c": {
+    "edge": 71.0,
+    "junction": 97.0
+  },
+  "ups_status": "OL",
+  "ups_load_peak": "160",
+  "ct210_ram_peak_used_mb": 2698,
+  "ct210_ram_total_mb": 16384,
+  "abort_reason": null,
+  "returncode": 0,
+  "result": "ok"
+}

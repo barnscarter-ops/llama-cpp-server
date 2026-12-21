@@ -312,11 +312,11 @@ class ServedModelHttpTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(200, resp.status, await resp.text())
         self.assertEqual("consult", resp.headers.get("X-Guardian-Seat"))
-        self.assertEqual("qwen3.8-27b", resp.headers.get("X-Guardian-Served-Model"))
+        self.assertEqual("muse-glimmer-1.5", resp.headers.get("X-Guardian-Served-Model"))
         self.assertEqual([("consult", "operator")], self.swap_calls)
         posts = [h for h in self.aiwa_hits if h[0] == "POST"]
         self.assertEqual(1, len(posts))
-        self.assertEqual("qwen3.8-27b", posts[0][2]["model"])
+        self.assertEqual("muse-glimmer-1.5", posts[0][2]["model"])
         self.assertTrue(
             await self._wait_served("consult", 1, resp.headers.get("X-Guardian-Request-Id"))
         )
@@ -331,11 +331,11 @@ class ServedModelHttpTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(200, resp.status, await resp.text())
         self.assertEqual("consult", resp.headers.get("X-Guardian-Seat"))
-        self.assertEqual("qwen3.8-27b", resp.headers.get("X-Guardian-Served-Model"))
+        self.assertEqual("muse-glimmer-1.5", resp.headers.get("X-Guardian-Served-Model"))
         self.assertEqual([("consult", "frontier")], self.swap_calls)
         posts = [h for h in self.aiwa_hits if h[0] == "POST"]
         self.assertEqual(1, len(posts))
-        self.assertEqual("qwen3.8-27b", posts[0][2]["model"])
+        self.assertEqual("muse-glimmer-1.5", posts[0][2]["model"])
 
     async def test_consult_without_gate_downgrades_to_clerk(self) -> None:
         fleet_router.occupant_cache.invalidate()
@@ -395,7 +395,7 @@ class ServedModelHttpTests(unittest.IsolatedAsyncioTestCase):
     # ── error responses ─────────────────────────────────────────────────────
 
     async def test_wrong_occupant_409_carries_seat_header_no_served_model(self) -> None:
-        self.aiwa_occupant_id = "qwen3.8-27b"  # consult occupies
+        self.aiwa_occupant_id = "muse-glimmer-1.5"  # consult occupies
         fleet_router.occupant_cache.invalidate()
 
         resp = await self.client.post("/v1/chat/completions", json=self._completion("clerk"))

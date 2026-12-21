@@ -15,7 +15,7 @@ from guardian_http_harness import GuardianHarnessCase
 from test_qwen_approval import QwenCase
 
 CLERK = "qwen4-35b-a3b"
-CONSULT = "qwen3.8-27b"
+CONSULT = "muse-glimmer-1.5"
 
 
 def payload(task_id: str = "t1", **over) -> dict:
@@ -236,7 +236,7 @@ class QwenTaskTests(QwenCase):
         done = await self.client_wait("t1", "succeeded")
         await self.settled()
         self.assertEqual(["consult", "clerk"], self.ssh_calls)
-        self.assertEqual("qwen3.8-27b", done["evidence"]["served_model"])
+        self.assertEqual("muse-glimmer-1.5", done["evidence"]["served_model"])
         self.assertEqual("used", self.approvals.get(body["approval_id"])["status"])
 
     async def test_the_pending_approval_states_what_carter_is_approving(self) -> None:

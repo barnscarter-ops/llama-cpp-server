@@ -85,6 +85,7 @@ class SeatForModelTests(unittest.TestCase):
         self.assertEqual("clerk", seat_for_model("ornith-1.5-35b-a3b"))
         self.assertEqual("clerk", seat_for_model("nemotron-3.5-lightning-30b-a3b"))
         self.assertEqual("consult", seat_for_model("consult"))
+        self.assertEqual("consult", seat_for_model("muse-glimmer-1.5"))
         self.assertEqual("consult", seat_for_model("qwen3.8-27b"))
         self.assertEqual("cloud", seat_for_model("gpt-4o"))
         self.assertEqual("clerk", seat_for_model(None, default_seat="clerk"))
@@ -118,7 +119,8 @@ class SeatForModelTests(unittest.TestCase):
         self.assertEqual("clerk", role_for_aiwa_model_id("qwen4-35b-a3b"))
         self.assertEqual("clerk", role_for_aiwa_model_id("ornith-1.5-35b-a3b"), "rollback ornith still reads as clerk")
         self.assertEqual("clerk", role_for_aiwa_model_id("nemotron-3.5-lightning-30b-a3b"), "rollback model still reads as clerk")
-        self.assertEqual("consult", role_for_aiwa_model_id("qwen3.8-27b"))
+        self.assertEqual("consult", role_for_aiwa_model_id("muse-glimmer-1.5"))
+        self.assertEqual("consult", role_for_aiwa_model_id("qwen3.8-27b"), "rollback model still reads as consult")
 
 
 class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
@@ -318,6 +320,7 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
         # served counters are required to carry the consult key; the no-consult
         # claim is scoped to the seats document itself.
         text = json.dumps(body["seats"])
+        self.assertNotIn("muse-glimmer-1.5", text)
         self.assertNotIn("qwen3.8-27b", text)
         self.assertNotIn("consult", text)
 
@@ -364,14 +367,14 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([], self.ensure_calls)
 
     async def test_health_consult_occupant(self) -> None:
-        self.aiwa_occupant_id = "qwen3.8-27b"
+        self.aiwa_occupant_id = "muse-glimmer-1.5"
         fleet_router.occupant_cache.invalidate()
 
         resp = await self.client.get("/__guardian/health")
         self.assertEqual(200, resp.status, await resp.text())
         body = await resp.json()
         self.assertEqual("consult", body["seats"]["aiwa"]["occupant"])
-        self.assertEqual("qwen3.8-27b", body["seats"]["aiwa"]["model_id"])
+        self.assertEqual("muse-glimmer-1.5", body["seats"]["aiwa"]["model_id"])
 
     async def test_health_served_when_fleet_router_disabled(self) -> None:
         os.environ["FLEET_ROUTER"] = "false"
@@ -436,7 +439,7 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_consult_post_when_occupant_is_consult(self) -> None:
         self.module.guardian._llama_up = False
-        self.aiwa_occupant_id = "qwen3.8-27b"
+        self.aiwa_occupant_id = "muse-glimmer-1.5"
         before_active = self.module.guardian.active_requests
         before_idle = self.module.guardian.last_request_time
         self.aiwa_hits.clear()
@@ -459,12 +462,12 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
 
         posts = [h for h in self.aiwa_hits if h[0] == "POST"]
         self.assertEqual(1, len(posts))
-        self.assertEqual("qwen3.8-27b", posts[0][2]["model"])
+        self.assertEqual("muse-glimmer-1.5", posts[0][2]["model"])
 
     async def test_clerk_while_consult_occupant_is_409(self) -> None:
-        self.aiwa_occupant_id = "qwen3.8-27b"
-        fleet_router.occupant_cache.invalidate()
+        self.aiwa_occupant_id = "muse-glimmer-1.5"
         self.aiwa_hits.clear()
+        fleet_router.occupant_cache.invalidate()
 
         resp = await self.client.post("/v1/chat/completions", json=self._completion("clerk"))
         self.assertEqual(409, resp.status)
@@ -584,6 +587,7 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
         # "no consult serving" claim is scoped to the aiwa seat document; the
         # served counters legitimately carry a consult key.
         text = json.dumps(body["aiwa"])
+        self.assertNotIn("muse-glimmer-1.5", text)
         self.assertNotIn("qwen3.8-27b", text)
         self.assertNotIn("consult", text)
 
@@ -610,14 +614,14 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("swap_owner", body["aiwa"])
 
     async def test_seats_consult_occupant(self) -> None:
-        self.aiwa_occupant_id = "qwen3.8-27b"
+        self.aiwa_occupant_id = "muse-glimmer-1.5"
         fleet_router.occupant_cache.invalidate()
 
         resp = await self.client.get("/__guardian/seats")
         self.assertEqual(200, resp.status, await resp.text())
         body = await resp.json()
         self.assertEqual("consult", body["aiwa"]["occupant"])
-        self.assertEqual("qwen3.8-27b", body["aiwa"]["model_id"])
+        self.assertEqual("muse-glimmer-1.5", body["aiwa"]["model_id"])
         self.assertTrue(body["aiwa"]["reachable"])
         self.assertEqual([], self._llama_target_calls())
         self.assertEqual([], self.llama_hits)
@@ -653,6 +657,7 @@ class FleetRouterHttpTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("unknown", body["aiwa"]["occupant"])
         self.assertIsNone(body["aiwa"]["model_id"])
         self.assertFalse(body["aiwa"]["reachable"])
+        self.assertNotIn("muse-glimmer", json.dumps(body))
         self.assertNotIn("qwen3.8", json.dumps(body))
         self.assertEqual([], self._llama_target_calls())
 

@@ -1,14 +1,21 @@
 #!/bin/bash
-# Stop systemd clerk (Qwen4) and serve Qwen 3.8 27B consult on :8080.
-# Thinking ON — do not pass --reasoning off.
-# Vision ON via --mmproj (permanent 2026-08-29, Carter-approved).
+# Stop systemd clerk (Qwen4) and serve Muse Glimmer 1.5 (30B INT4 QAT + DFlash-2 + Vision/Video) consult on :8080.
+# Rollback: /opt/llama/swap-qwen-consult.sh.bak-20261220-qwen38 (Qwen3.8-27B GGUFs remain on disk).
+# Override context/KV via env if needed:
+#   Default: 262144 / f16 (~24.1-25.0 GiB GPU, ~69.9 high / ~94.9 low / ~80-113 @32-50K tok/s)
+#   512K:    CONSULT_CTX=524288 CONSULT_KV=q8_0 (~25.7 GiB GPU, ~58.4 tok/s)
+#   1M:      CONSULT_CTX=1048576 CONSULT_KV=q8_0 (~31.2 GiB GPU, ~57.8 tok/s)
 # Usage: /opt/llama/swap-qwen-consult.sh
 set -euo pipefail
 
 LOCK=/opt/llama/swap.lock
-BIN=/opt/llama/src/build/bin/llama-server
-MODEL=/mnt/model-library/Qwen3.8-27B-UD-Q6_K.gguf
-MTP=/mnt/model-library/mtp-Qwen3.8-27B-Q4_0.gguf
+BIN_DIR=/opt/llama-b13550/src/build/bin
+BIN="$BIN_DIR/llama-server"
+MODEL=/mnt/model-library/Muse-Glimmer-1.5-30B/Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+MMPROJ=/mnt/model-library/Muse-Glimmer-1.5-30B/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf
+DFLASH=/mnt/model-library/Muse-Glimmer-1.5-30B/dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf
+CONSULT_CTX="${CONSULT_CTX:-262144}"
+CONSULT_KV="${CONSULT_KV:-f16}"
 LOG=/opt/llama/qwen-consult.log
 PIDFILE=/opt/llama/qwen-consult.pid
 HEALTH=http://127.0.0.1:8080/health
@@ -35,18 +42,18 @@ if pgrep -f '[l]lama-server' >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Starting Qwen consult (thinking ON, alias qwen3.8-27b, 262k)..."
+echo "Starting Muse Glimmer 1.5 consult (alias muse-glimmer-1.5, ctx=$CONSULT_CTX, kv=$CONSULT_KV, DFlash-2, Vision)..."
 : >"$LOG"
-nohup "$BIN" \
+LD_LIBRARY_PATH="$BIN_DIR" nohup "$BIN" \
   -m "$MODEL" \
-  -md "$MTP" \
-  --spec-type draft-mtp \
-  --mmproj /mnt/model-library/mmproj-Qwen3.8-27B-F16.gguf \
+  --mmproj "$MMPROJ" --image-max-tokens 4096 \
+  --model-draft "$DFLASH" --spec-type draft-dflash2 --spec-draft-n-max 15 -ngld 999 \
   --host 0.0.0.0 --port 8080 \
-  -ngl 999 -c 262144 \
-  -fa on -ctk q8_0 -ctv q8_0 \
+  -ngl 999 --fit off -c "$CONSULT_CTX" \
+  -fa on -ctk "$CONSULT_KV" -ctv "$CONSULT_KV" \
+  -b 2048 -ub 1024 -np 1 \
   --jinja \
-  --alias qwen3.8-27b \
+  --alias muse-glimmer-1.5 \
   >>"$LOG" 2>&1 9>&- &
 echo $! >"$PIDFILE"
 
@@ -57,14 +64,14 @@ for _ in $(seq 1 180); do
     break
   fi
   if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
-    echo "Qwen llama-server died during load; tail of $LOG:" >&2
+    echo "Consult llama-server died during load; tail of $LOG:" >&2
     tail -40 "$LOG" >&2 || true
     exit 1
   fi
   sleep 2
 done
 if [ "$ok" != 1 ]; then
-  echo "Qwen failed to become healthy within 360s; tail of $LOG:" >&2
+  echo "Consult failed to become healthy within 360s; tail of $LOG:" >&2
   tail -40 "$LOG" >&2 || true
   exit 1
 fi

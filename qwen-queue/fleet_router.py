@@ -22,13 +22,13 @@ log = logging.getLogger("guardian")
 
 # Why: Ornith and Nemotron stay accepted so clients and a rollback keep routing to the clerk seat.
 CLERK_ALIASES = frozenset({"qwen4-35b-a3b", "ornith-1.5-35b-a3b", "nemotron-3.5-lightning-30b-a3b", "clerk"})
-CONSULT_ALIASES = frozenset({"qwen3.8-27b", "consult"})
+CONSULT_ALIASES = frozenset({"muse-glimmer-1.5", "qwen3.8-27b", "consult"})
 LEGACY_MODEL_ALIASES = frozenset({"qwen3.6-35b", "qwen3-llama"})
 GLM_ALIASES = frozenset({"local-llm", "qwen3-14b"}) | LEGACY_MODEL_ALIASES
 
 SERVING_IDS = {
     "clerk": "qwen4-35b-a3b",
-    "consult": "qwen3.8-27b",
+    "consult": "muse-glimmer-1.5",
     "glm": "local-llm",
 }
 
@@ -134,7 +134,7 @@ def role_for_aiwa_model_id(model_id: str | None) -> str:
     m = str(model_id).strip().lower()
     if m == SERVING_IDS["clerk"] or "qwen4" in m or "ornith" in m or "nemotron" in m:
         return "clerk"
-    if m == SERVING_IDS["consult"] or "qwen" in m:
+    if m == SERVING_IDS["consult"] or "muse-glimmer" in m or "glimmer" in m or "qwen" in m:
         return "consult"
     return "unknown"
 

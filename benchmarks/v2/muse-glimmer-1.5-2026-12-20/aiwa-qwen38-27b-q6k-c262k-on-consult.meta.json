@@ -1,0 +1,24 @@
+{
+  "name": "aiwa-qwen38-27b-q6k-c262k-on-consult",
+  "host": "aiwa-ct210-r9700",
+  "power_cap_w": 300.0,
+  "load_seconds": 29.8,
+  "bench_seconds": 533.4,
+  "vram_peak": 35595,
+  "vram_detail": {
+    "vram_mib": 32616,
+    "gtt_mib": 2979,
+    "total_mib": 35595
+  },
+  "temp_peak_c": {
+    "edge": 63.0,
+    "junction": 90.0
+  },
+  "ups_status": "OL LB",
+  "ups_load_peak": "159",
+  "ct210_ram_peak_used_mb": 9323,
+  "ct210_ram_total_mb": 16384,
+  "abort_reason": null,
+  "returncode": 0,
+  "result": "ok"
+}
