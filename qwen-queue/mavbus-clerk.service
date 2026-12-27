@@ -1,0 +1,26 @@
+[Unit]
+Description=MavBus read-only Guardian Clerk adapter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=mavclerk
+Group=mavclerk
+StateDirectory=mavclerk
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/mavclerk
+EnvironmentFile=/etc/mavclerk/endpoints
+ExecStart=/usr/bin/python3 -I -B -u /opt/mavclerk/mavbus_clerk.py --state-dir /var/lib/mavclerk --config /etc/mavclerk/worker.json --guardian ${GUARDIAN_URL} --sender mac --sender pc --sender aiwa --sender codex --sender hermes --sender marshal --sender muse
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_UNIX
+LockPersonality=yes
+RestrictRealtime=yes
+MemoryMax=128M
+TasksMax=12
+
+[Install]
+WantedBy=multi-user.target
