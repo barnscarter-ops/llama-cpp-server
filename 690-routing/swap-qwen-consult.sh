@@ -29,7 +29,7 @@ if ! flock -n 9; then
 fi
 
 echo "Stopping systemd clerk units (llama-qwen4, plus retired llama-ornith and llama-server) before any pkill..."
-systemctl stop llama-qwen4 llama-ornith llama-server || true
+systemctl stop llama-maverick-14b llama-qwen4 llama-ornith llama-server || true
 
 # Manual leftovers only — systemd is already stopped. [l] form avoids pkill self-match.
 pkill -f '[l]lama-server' || true

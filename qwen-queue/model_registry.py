@@ -119,8 +119,11 @@ def _parse_entry(entry: Any, index: int) -> ModelSpec:
     if key_env is not None and not isinstance(key_env, str):
         raise RegistryError(f"{where}: key_env must be a string")
     if locality == "local":
-        # Two tasks on one local model crash it; the registry refuses to describe otherwise.
-        if max_concurrent != 1:
+        # Only multi-slot CT 210 clerk allows >1 concurrent task (up to 4); glm and consult stay pinned at 1.
+        if seat == "clerk":
+            if max_concurrent > 4:
+                raise RegistryError(f"{where}: local clerk max_concurrent must be <= 4")
+        elif max_concurrent != 1:
             raise RegistryError(f"{where}: local models must have max_concurrent 1")
         if cost_in or cost_out:
             raise RegistryError(f"{where}: local models cost 0")

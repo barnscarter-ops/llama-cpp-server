@@ -31,22 +31,22 @@
       "egress": "lan",
       "cost_per_1k_in": 0,
       "cost_per_1k_out": 0,
-      "context_tokens": 262144,
+      "context_tokens": 32768,
       "quality_tier": 1,
-      "max_concurrent": 1,
+      "max_concurrent": 4,
       "readiness_source": "aiwa_occupant",
       "needs_approval": false,
       "wake_seconds": 20,
       "sources": {
-        "context_tokens": "690-routing/llama-qwen4.service: -c 262144 -ctk q8_0 -ctv q8_0 -np 1 --spec-type draft-mtp (Qwen4-35B-A3B-UD-Q4_K_XL + engram-IQ4_NL, Vulkan b13298, benchmarked 2026-12-14)",
+        "context_tokens": "CT 210 llama-maverick-14b.service (2026-12-29): --parallel 4 --ctx-size 131072 --cache-type-k q8_0 --cache-type-v q8_0 (maverick-qwen3-14b-v3-Q5_K_M.gguf ~9.8GB, 4 slots x 32768 tokens/slot, ~20.3GB total)",
         "quality_tier": "Benchmarked 2026-12-14: 9/10 fast, 10/10 thinking, 3/3 tools (fast-executor clerk role)",
-        "max_concurrent": "Guardian rule: one task per local model",
+        "max_concurrent": "Carter approved 2026-12-29: 4 concurrent clerk slots matching CT 210 --parallel 4 (glm and consult remain pinned to 1)",
         "wake_seconds": "Benchmarked 2026-12-14: 15.1s cold load on CT 210 R9700"
       },
       "unmeasured": []
     },
     {
-      "id": "qwen27b-r9700",
+      "id": "muse-glimmer-1.5",
       "seat": "consult",
       "locality": "local",
       "host": "r9700",
@@ -57,11 +57,11 @@
       "quality_tier": 2,
       "max_concurrent": 1,
       "readiness_source": "aiwa_occupant",
-      "needs_approval": true,
+      "needs_approval": false,
       "wake_seconds": 60,
       "sources": {
-        "context_tokens": "690-routing/swap-qwen-consult.sh: -c 262144 (4 slots, unified KV)",
-        "quality_tier": "Carter confirmed 2026-10-13",
+        "context_tokens": "Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf: 262144 context",
+        "quality_tier": "Carter confirmed 2026-12-22",
         "wake_seconds": "Carter: swap is about a minute (not timed)",
         "max_concurrent": "Guardian rule: one task per local model"
       },

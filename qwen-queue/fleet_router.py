@@ -21,13 +21,13 @@ import model_slots
 log = logging.getLogger("guardian")
 
 # Why: Ornith and Nemotron stay accepted so clients and a rollback keep routing to the clerk seat.
-CLERK_ALIASES = frozenset({"qwen4-35b-a3b", "ornith-1.5-35b-a3b", "nemotron-3.5-lightning-30b-a3b", "clerk"})
+CLERK_ALIASES = frozenset({"maverick-qwen3-14b-v3", "maverick-qwen3-14b", "qwen4-35b-a3b", "ornith-1.5-35b-a3b", "nemotron-3.5-lightning-30b-a3b", "clerk"})
 CONSULT_ALIASES = frozenset({"muse-glimmer-1.5", "qwen3.8-27b", "consult"})
 LEGACY_MODEL_ALIASES = frozenset({"qwen3.6-35b", "qwen3-llama"})
 GLM_ALIASES = frozenset({"local-llm", "qwen3-14b"}) | LEGACY_MODEL_ALIASES
 
 SERVING_IDS = {
-    "clerk": "qwen4-35b-a3b",
+    "clerk": "maverick-qwen3-14b-v3",
     "consult": "muse-glimmer-1.5",
     "glm": "local-llm",
 }
@@ -132,7 +132,7 @@ def role_for_aiwa_model_id(model_id: str | None) -> str:
     if not model_id or not str(model_id).strip():
         return "unknown"
     m = str(model_id).strip().lower()
-    if m == SERVING_IDS["clerk"] or "qwen4" in m or "ornith" in m or "nemotron" in m:
+    if m == SERVING_IDS["clerk"] or "maverick-qwen3-14b" in m or "qwen4" in m or "ornith" in m or "nemotron" in m:
         return "clerk"
     if m == SERVING_IDS["consult"] or "muse-glimmer" in m or "glimmer" in m or "qwen" in m:
         return "consult"
@@ -538,18 +538,20 @@ async def handle_aiwa_completion(
             ).strip().lower()
             import aiwa_swap  # local: aiwa_swap imports fleet_router at module level
 
-            if gate and gate in aiwa_swap.CONSULT_SWAP_GATES:
-                log.info("consult_gate_honored=%s", gate)
-                swap_resp = await aiwa_swap.perform_swap("consult", client, gate=gate)
-                if swap_resp.status == 200:
-                    effective_seat = "consult"
-                else:
-                    swap_resp.headers["X-Guardian-Seat"] = seat
-                    swap_resp.headers["X-Guardian-Request-Id"] = request_id
-                    return swap_resp
+            # Consult auto-swap is policy, not an approval gate. A missing,
+            # empty or unrecognized gate still selects the same no-approval
+            # path used by /__guardian/swap. The swap lock and drain remain
+            # authoritative; an unknown value is logged but does not downgrade.
+            if gate and gate not in aiwa_swap.CONSULT_SWAP_GATES:
+                log.info("consult_gate_ignored_unrecognized=%s", gate)
+            log.info("consult_auto_swap_requested; gate=%s", gate or "none")
+            swap_resp = await aiwa_swap.perform_swap("consult", client, gate=None)
+            if swap_resp.status == 200:
+                effective_seat = "consult"
             else:
-                log.info("downgraded_consult=clerk; consult swap is gated")
-                effective_seat = "clerk"
+                swap_resp.headers["X-Guardian-Seat"] = seat
+                swap_resp.headers["X-Guardian-Request-Id"] = request_id
+                return swap_resp
         else:
             resp = aiwa_wrong_occupant_response(occupant, model_id, seat)
             resp.headers.update(seat_hdrs)

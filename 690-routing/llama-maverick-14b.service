@@ -1,0 +1,18 @@
+[Unit]
+Description=llama.cpp server (Vulkan) - Maverick Qwen3-14B v3 Q5_K_M (4x32K clerk)
+After=network-online.target
+Wants=network-online.target
+# Why: one model per machine; starting this unit stops retired/prior clerk units (kept disabled for rollback).
+Conflicts=llama-qwen4.service llama-ornith.service llama-server.service
+
+[Service]
+Type=simple
+Environment=LD_LIBRARY_PATH=/opt/llama-b13550/src/build/bin
+# Carter approved 2026-12-29: 4 slots x 32K (--parallel 4 --ctx-size 131072, q8_0 KV)
+# Tuned Maverick Qwen3-14B v3 Q5_K_M (~9.8GB weights, ~20.3GB total VRAM on R9700 32GB)
+ExecStart=/opt/llama-b13550/src/build/bin/llama-server -m /mnt/model-library/maverick-qwen3-14b-v3-Q5_K_M.gguf --host 0.0.0.0 --port 8080 -ngl 999 --fit off --parallel 4 --ctx-size 131072 --cache-type-k q8_0 --cache-type-v q8_0 -b 2048 -ub 1024 -fa on --jinja --cont-batching --reasoning off --alias maverick-qwen3-14b-v3
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
